@@ -2,6 +2,11 @@
 
 > 只读包：开发者按 tag 拉取装包、`check:hub` 读它校验；**写权只在平台 CI**。
 > 三份标准文件：`ownership.json`（实体归属）、`error-codes.json`（错误码段）、`resources.json`（资源定义清单，契约同步唯一输入）。`meta.json` 是版本元数据。
+>
+> 仓库：<https://github.com/OneLeapHub/contracts>（私有仓）。每次发版在 `contractVersion` 对应 tag 打 tag，当前 `contract-r2`。
+> 拉取（整目录覆盖到业务系统仓库的 `contracts/`，不要手改文件）：
+> `git clone --depth 1 --branch contract-r2 https://github.com/OneLeapHub/contracts.git`
+> 或在 GitHub 该 tag 页下载压缩包；**不要拉 main 上未发布的改动**。
 
 ## 发布纪律
 

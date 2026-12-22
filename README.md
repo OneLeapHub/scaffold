@@ -1,7 +1,9 @@
 # 业务系统接入脚手架（business-system-scaffold）
 
 > 给并行开发的业务/专业系统用的**最小可运行骨架**：把「接入集成中心」必须实现的东西都先跑起来，你只需把自己的业务逻辑和数据库换进去。
-> 配套文档：`../docs/adapter-spec.md`（必须遵守的规范）、`../docs/adapter-api.md`（对接 API 明细）。
+> 仓库：<https://github.com/OneLeapHub/scaffold>（私有仓，已勾选 Template Repository，可作为新业务系统的起点）。
+> 配套文档：`docs/adapter-spec.md`（必须遵守的规范）、`docs/adapter-api.md`（对接 API 明细）——两份文档在本仓 `docs/` 下随仓分发。
+> 契约包真源：<https://github.com/OneLeapHub/contracts>（按 `contract-r{n}` tag 拉取，当前 `contract-r2`）。
 
 ## 这包东西是什么
 
@@ -23,10 +25,11 @@
 
 ```
 scaffold/
-├── contracts/               只读契约包（从平台拷贝，禁止改）
+├── contracts/               只读契约包（从 OneLeapHub/contracts 的 contract-r{n} tag 拉取覆盖，禁止改）
 │   ├── check-hub.mjs / check-hub-core.mjs   npm run check:hub 入口
 │   ├── ownership.json / resources.json / meta.json / error-codes.json
 │   └── package.json         contractVersion(锚点) / compatibleSince
+├── docs/                    规范与 API 明细（adapter-spec.md / adapter-api.md）
 ├── scripts/deploy.sh        部署五步 + deploy-report 回调（chmod +x）
 ├── src/
 │   ├── server.ts            路由 + 身份链路 + 定时器（核心）
@@ -77,7 +80,7 @@ npm run build && npm start
 1. **管理员在集成中心创建应用**：`POST /api/v1/admin/systems`，`systemId` 按规范命名（2–12 位、小写字母开头、仅小写字母/数字/连字符、避开保留字，如 `qms`、`mold-repair`、`order-center`）。创建后状态为 `registered`。
 2. **开发者提交需求审批包**：`POST /api/v1/integrations/:systemId/requirement`，含四份 Markdown（prd/tech/db/api）+ 实体申报 `entities:[{name, meaning, seg}]`。
 3. **管理员审批通过**：`POST /api/v1/admin/approvals/requirements/:systemId/decision {decision:'approved'}` → 平台自动 bump 契约（写 `ownership.json`/`resources.json`，生成 own 实体资源 `{code:"${systemId}.${seg}"}`），生成**开工包**（A 给 agent / B 五行 .env / C 部署机步骤），状态 `registered → developing`。
-4. **拿开工包**：平台「开工包」下载，或 `GET /api/v1/integrations/:systemId/env` 取五行文本。把 B 块五行落盘为本项目 `.env`；把平台最新 `contracts/` 包覆盖到本项目 `contracts/`（**整个目录替换，不要手改文件**）。
+4. **拿开工包**：平台「开工包」下载，或 `GET /api/v1/integrations/:systemId/env` 取五行文本。把 B 块五行落盘为本项目 `.env`；把最新契约包覆盖到本项目 `contracts/`（**整个目录替换，不要手改文件**）：`git clone --depth 1 --branch contract-r{n} https://github.com/OneLeapHub/contracts.git`（按当前平台 `contractVersion` 选 tag，当前 `contract-r2`），或下载该 tag 的压缩包。
 5. **以本脚手架为起点**：落盘 `.env` → `npm install --registry=https://registry.npmmirror.com` → 改 `src/store.ts` 为你的业务库、改 `src/identity.ts` 的 `mapProfileToRoles` 为你的角色映射 → `npm test` / `npm run typecheck` / `npm run check:hub`。
 6. **部署到沙箱**：`scripts/deploy.sh env=sandbox --commit <sha>`（或平台 webhook 触发）。五步：拉代码 → `check:hub` → 构建 → 起容器 → 成功/失败都回调 `deploy-report`。回调 success 后 `developing → staging`，平台自动触发探针；不回调则等 `deploy_report_timeout_s=900s` 判 timeout。
 7. **看探针结果**：`GET /api/v1/integrations/:systemId/probe`（Web 会话）。探针全过 + 固定项「验身份全链路」五段通过 → 后续走版本提交/上线审批（见 `docs/adapter-spec.md` §9）。
@@ -99,7 +102,7 @@ npm run build && npm start
 
 ## 对真实 hub 联调
 
-- 本机 hub：`HUB_BASE=http://127.0.0.1:3100`（`GET /meta` 返回 `contract-r2`）。云端旧构建：`http://8.136.125.31:3100`。
+- 本机 hub：`HUB_BASE=http://127.0.0.1:3100`（`GET /meta` 返回 `contract-r2`）。云端 ECS：`http://8.136.125.31:3100`。
 - 需管理员先在本机 hub 创建应用 + 审批需求（会写库和 `contracts/` bump，联调前先确认）。快照自测可用：`GET /api/v1/integrations/:systemId/env` 取五行。
 - 手工验证换票：`curl -s -X POST $HUB_BASE/api/v1/integrations/token -H 'content-type: application/json' -d '{"client_id":"<sys>","client_secret":"<hsk_...>"}'` → `{access_token, expires_in}`。**应用令牌只能放 `x-service-token` 头**；`Authorization: Bearer` 是运维令牌通道，放了会被 403 `AUTH-1003`。
 - 探针直打你的 `/integrations/{systemId}/{seg}` **不带任何 hub token**（鉴权在 hub 代理侧完成）；所以本脚手架这两个管道接口**对直连不鉴权**（见下节说明）。
