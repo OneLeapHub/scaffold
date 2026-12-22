@@ -77,7 +77,7 @@ npm run build && npm start
 
 ## 接入流程（从 0 到上线）
 
-1. **管理员在集成中心创建应用**：`POST /api/v1/admin/systems`，`systemId` 按规范命名（2–12 位、小写字母开头、仅小写字母/数字/连字符、避开保留字，如 `qms`、`mold-repair`、`order-center`）。创建后状态为 `registered`。
+1. **管理员在集成中心创建应用**：`POST /api/v1/admin/systems`，`systemId` 按规范命名（2–24 位、小写字母开头、仅小写字母/数字/连字符、避开保留字，如 `qms`、`mold-repair`、`injection-quality-repair`）。创建后状态为 `registered`。
 2. **开发者提交需求审批包**：`POST /api/v1/integrations/:systemId/requirement`，含四份 Markdown（prd/tech/db/api）+ 实体申报 `entities:[{name, meaning, seg}]`。
 3. **管理员审批通过**：`POST /api/v1/admin/approvals/requirements/:systemId/decision {decision:'approved'}` → 平台自动 bump 契约（写 `ownership.json`/`resources.json`，生成 own 实体资源 `{code:"${systemId}.${seg}"}`），生成**开工包**（A 给 agent / B 五行 .env / C 部署机步骤），状态 `registered → developing`。
 4. **拿开工包**：平台「开工包」下载，或 `GET /api/v1/integrations/:systemId/env` 取五行文本。把 B 块五行落盘为本项目 `.env`；把最新契约包覆盖到本项目 `contracts/`（**整个目录替换，不要手改文件**）：`git clone --depth 1 --branch contract-r{n} https://github.com/OneLeapHub/contracts.git`（按当前平台 `contractVersion` 选 tag，当前 `contract-r2`），或下载该 tag 的压缩包。

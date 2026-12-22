@@ -26,7 +26,7 @@
 
 ### 1.1 systemId 命名规则（只有管理员能创建，创建后不改名、不复用）
 
-- 正则：`^[a-z][a-z0-9-]{0,10}[a-z0-9]$` —— **2–12 位**，首字符小写字母，仅含小写字母 / 数字 / 连字符，末位为字母或数字。
+- 正则：`^[a-z][a-z0-9-]{0,22}[a-z0-9]$` —— **2–24 位**，首字符小写字母，仅含小写字母 / 数字 / 连字符，末位不能是连字符；下划线不允许（要当 DNS 子域标签，上限受单标签 63 字符约束）。
 - 保留字（命中即拒 `INTEG-2013`）：
   - 平台占位：`master / hub / hub-probe / www / admin / api / login / apps / deploy / sandbox / prod`
   - 路由关键字：`token / accounts / role-report / deploy-report / lock / unlock / status / tickets`
