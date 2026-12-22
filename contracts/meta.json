@@ -1,0 +1,6 @@
+{
+  "contractVersion": "contract-r2",
+  "compatibleSince": "contract-r1",
+  "breakingChanges": [],
+  "changelog": "contract-r2：order-sync 需求审批通过，新增实体 OrderSyncLog，新增资源 order-sync.sync-logs。"
+}

@@ -1,0 +1,32 @@
+{
+  "name": "business-system-scaffold",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "业务系统接入集成中心的最小脚手架（三个必实接口 + 身份链路三件 + 维护信号 + 消费封装 + 部署脚本模板）",
+  "engines": {
+    "node": ">=24"
+  },
+  "contractVersion": "contract-r2",
+  "compatibleSince": "contract-r1",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsup src/server.ts --format esm --platform node --target node24 --out-dir dist --clean --sourcemap",
+    "start": "node dist/server.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check:hub": "node contracts/check-hub.mjs",
+    "deploy": "bash scripts/deploy.sh"
+  },
+  "dependencies": {
+    "fastify": "^5.3.2",
+    "jose": "^6.0.11"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "tsup": "^8.5.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vitest": "^3.1.4"
+  }
+}
