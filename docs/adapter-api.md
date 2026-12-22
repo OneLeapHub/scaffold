@@ -1,7 +1,7 @@
 # 业务系统对接集成中心 · API 明细
 
 > 基址：`{HUB_BASE}`（本机 `http://127.0.0.1:3100`；云端 `http://8.136.125.31:3100`）。
-> 配套：`./adapter-spec.md`（必须遵守的规范）、本仓即可运行实现 **https://github.com/OneLeapHub/scaffold**、契约包 **https://github.com/OneLeapHub/contracts**（tag `contract-r2`）。
+> 配套：`./adapter-spec.md`（必须遵守的规范）、本仓即可运行实现 **https://github.com/OneLeapHub/scaffold**、契约包 **https://github.com/OneLeapHub/contracts**（tag 与平台 `GET /meta` 返回的 `contractVersion` 一致）。
 > 本文件在集成中心仓库 `docs/` 与脚手架仓 `docs/` 各有一份同版。
 > 鉴权通道三种，别混：
 > - **应用令牌**：头 `x-service-token: <EdDSA JWT>`，`sub = systemId`。**业务系统机器调用一律用这个**。

@@ -3,7 +3,7 @@
 > 适用对象：并行开发的业务/专业系统（QMS、注塑车间品质机修、客户订单系统等）。
 > 配套交付：本仓即脚手架（**https://github.com/OneLeapHub/scaffold**）、对接 API 明细 `./adapter-api.md`、参考客户端 `src/hub-client.mjs`。
 > 本文件在集成中心仓库 `docs/` 与脚手架仓 `docs/` 各有一份同版。
-> 契约包真源：**https://github.com/OneLeapHub/contracts**（按 `contract-r{n}` tag 拉取，当前 `contract-r2`）。
+> 契约包真源：**https://github.com/OneLeapHub/contracts**（按 `contract-r{n}` tag 拉取，tag 与平台 `GET /meta` 返回的 `contractVersion` 一致）。
 > 一句话边界：**专业系统开发者只面对「自己的代码、自己的数据库、集成中心发的凭证与域名」；不碰服务器 IP/端口/反代/证书/目录，平台不建业务库。**
 
 ---
@@ -236,7 +236,8 @@ PRD A 块「开发期自检」写「无 token GET `/integrations/...` 期望 401
 ## 9. 契约包与 `check:hub`
 
 - `contracts/` 是**只读包**：`ownership.json` / `resources.json` / `meta.json` / `error-codes.json` / `package.json` / `check-hub*.mjs`。**禁止应用修改前三个标准文件**（改了 `check:hub` 必红，也是源码验收第 7 类核对项之一）。
-- 契约包真源仓库：`https://github.com/OneLeapHub/contracts`（私有仓，需有读权限）。每次发版在 `contractVersion` 对应 tag 打 tag（当前 `contract-r2`）。按 tag 拉取并整目录覆盖本项目 `contracts/`：`git clone --depth 1 --branch contract-r2 https://github.com/OneLeapHub/contracts.git`（或在该 tag 页下载压缩包）；**不要拉 main 上未发布的改动**。
+- 契约包真源仓库：`https://github.com/OneLeapHub/contracts`（私有仓，需有读权限）。每次发版在 `contractVersion` 对应 tag 打 tag（以平台 `GET /meta` 返回的 `contractVersion` 为准）。按 tag 拉取并整目录覆盖本项目 `contracts/`：`git clone --depth 1 --branch contract-r{n} https://github.com/OneLeapHub/contracts.git`（把 `{n}` 换成当前平台版本号，或在该 tag 页下载压缩包）；**不要拉 main 上未发布的改动**。
+- 发版与契约仓同步：平台审批通过 bump 版本后，会自动把 `contracts/` 提交并打 tag `contract-r{n}` 推到 `https://github.com/OneLeapHub/contracts`（`HUB_CONTRACT_GIT_SYNC=off` 可关）；推送失败不阻断发版（契约文件与发布表已落盘），可在平台「契约版本」页点「同步契约仓」重试。
 - 契约版本每次有应用审批通过就自动 bump（`contract-r1 → r2 → …`），与业务系统版本号（`vX.Y.Z`）命名空间不相交。
 - 锚点 = 应用仓库 `contracts/package.json` 的 `contractVersion`（**装包即锚，没有手填动作**）。
 - `npm run check:hub` 比较锚点与平台 `GET {HUB_BASE}/meta`（或 `--meta <meta.json>`）：
