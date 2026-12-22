@@ -7,7 +7,7 @@
   "engines": {
     "node": ">=24"
   },
-  "contractVersion": "contract-r2",
+  "contractVersion": "contract-r3",
   "compatibleSince": "contract-r1",
   "scripts": {
     "dev": "tsx watch src/server.ts",

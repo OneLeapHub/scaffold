@@ -1,5 +1,5 @@
 {
-  "version": "contract-r2",
+  "version": "contract-r3",
   "entities": [
     {
       "name": "Order",

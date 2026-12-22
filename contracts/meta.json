@@ -1,6 +1,6 @@
 {
-  "contractVersion": "contract-r2",
+  "contractVersion": "contract-r3",
   "compatibleSince": "contract-r1",
   "breakingChanges": [],
-  "changelog": "contract-r2：order-sync 需求审批通过，新增实体 OrderSyncLog，新增资源 order-sync.sync-logs。"
+  "changelog": "contract-r3：injection-quality-repair 需求审批通过，新增实体 （无），新增资源 （无）。"
 }
