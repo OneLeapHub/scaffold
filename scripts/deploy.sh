@@ -69,9 +69,29 @@ exec 9>"${LOCK_DIR}.lock"
 if command -v flock >/dev/null 2>&1; then
   flock -w 600 9 || { echo "等待部署锁超时" >&2; exit 1; }
 else
-  # macOS 无 flock 时用 mkdir 抢占式锁
-  until mkdir "$LOCK_DIR" 2>/dev/null; do sleep 1; done
-  trap 'rmdir "$LOCK_DIR" 2>/dev/null || true' EXIT
+  # macOS 无 flock 时用 mkdir 抢占式锁：目录内写持锁 PID，持有者已被 kill -9（trap 不执行）时自动回收陈旧锁
+  acquire_mkdir_lock() {
+    local tries=0 holder
+    until mkdir "$LOCK_DIR" 2>/dev/null; do
+      tries=$((tries + 1))
+      holder="$(cat "$LOCK_DIR/pid" 2>/dev/null || true)"
+      if [ -n "$holder" ] && [ "$holder" != "$$" ] && ! kill -0 "$holder" 2>/dev/null; then
+        rm -f "$LOCK_DIR/pid" 2>/dev/null || true
+        rmdir "$LOCK_DIR" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null || true
+        continue
+      fi
+      # 没有 pid 文件且等待超过 30 秒：同样按陈旧锁处理（上次脚本可能死在写 pid 之前）
+      if [ -z "$holder" ] && [ "$tries" -ge 30 ]; then
+        rm -f "$LOCK_DIR/pid" 2>/dev/null || true
+        rmdir "$LOCK_DIR" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null || true
+        continue
+      fi
+      sleep 1
+    done
+    echo "$$" > "$LOCK_DIR/pid"
+  }
+  acquire_mkdir_lock
+  trap 'rm -f "$LOCK_DIR/pid" 2>/dev/null || true; rmdir "$LOCK_DIR" 2>/dev/null || rm -rf "$LOCK_DIR" 2>/dev/null || true' EXIT
 fi
 
 # ---------- 部署日志与回调（成败都回调） ----------
