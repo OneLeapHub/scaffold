@@ -87,7 +87,7 @@
 // 200
 { "maintenance": false, "maintenanceUntil": null, "meta": { "traceId":"..." } }
 ```
-> 现状：hub 无路由写 `maintenance_until`，仅靠 lock 不会返回 `true`；应用侧以本地维护开关兜底（见 `adapter-spec.md` §7）。
+> 现状：hub 无路由写 `maintenance_until`，仅靠 lock 不会返回 `true`；应用侧以本地维护开关兜底（见 `adapter-spec.md` §7）。部署脚本 `scripts/deploy.sh --停机` 会在停旧容器前调用应用 `POST /api/ops/maintenance {on:true, until}` 切维护态，健康检查通过并回调后切回。
 
 ### 8. 应用状态查询
 `GET /api/v1/integrations/{systemId}/status` · `x-service-token`（本应用）**或** Web 会话

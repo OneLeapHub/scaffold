@@ -6,6 +6,8 @@
 #   scripts/deploy.sh env=sandbox                       # webhook 触发（默认分支 HEAD）
 #   scripts/deploy.sh env=sandbox --commit <sha>         # 手动重跑（同 commit 不跳号）
 #   scripts/deploy.sh env=prod --commit <上线审批锁定的 commit>   # 上线 / 聚合调度
+#   scripts/deploy.sh env=prod --commit <sha> --停机     # 大版本停机部署（切维护态 → 停旧起新 → 探测 ok → 切回）
+#   --停机 可选 --maint-seconds <秒>（维护窗口预估时长，默认 300，到期自动失效）
 #
 # 调用方约定：
 #   · webhook 接收端（POST /hooks/{systemId}）验完 whs_ 签名后调 env=sandbox
@@ -25,13 +27,15 @@
 # =============================================================================
 set -euo pipefail
 
-# ---------- 参数解析：env=sandbox|prod  --commit <sha>  [--branch <name>] ----------
-ENV_NAME=""; COMMIT=""; BRANCH=""
+# ---------- 参数解析：env=sandbox|prod  --commit <sha>  [--branch <name>]  [--停机] [--maint-seconds N] ----------
+ENV_NAME=""; COMMIT=""; BRANCH=""; DOWNTIME=0; MAINT_SECONDS=300
 while [ $# -gt 0 ]; do
   case "$1" in
     env=*) ENV_NAME="${1#env=}" ;;
     --commit) shift; COMMIT="${1:-}" ;;
     --branch) shift; BRANCH="${1:-}" ;;
+    --停机|--downtime) DOWNTIME=1 ;;
+    --maint-seconds) shift; MAINT_SECONDS="${1:-300}" ;;
     *) echo "未知参数：$1" >&2; exit 2 ;;
   esac
   shift
@@ -74,6 +78,7 @@ fi
 LOG_FILE="$(mktemp -t hub-deploy-XXXXXX.log)"
 FAILED_STEP=""
 CONTRACT_VERSION=""
+DEPLOY_COMMIT=""
 
 log() { echo "[$(date '+%F %T')] $*" | tee -a "$LOG_FILE" >&2; }
 
@@ -88,10 +93,7 @@ report() {
   local cv="$CONTRACT_VERSION"
   [ -z "$cv" ] && cv="$(read_contract_version)"
   local token
-  token="$(curl -sS -X POST "${HUB_BASE%/}/api/v1/integrations/token" \
-    -H 'Content-Type: application/json' \
-    -d "{\"client_id\":\"${HUB_CLIENT_ID}\",\"client_secret\":\"${HUB_CLIENT_SECRET}\"}" \
-    | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).access_token||'')}catch{}})" 2>/dev/null || true)"
+  token="$(get_token)"
   if [ -z "$token" ]; then
     log "换 token 失败，无法回调 deploy-report（平台会按 900s 超时判 timeout）"
     return 1
@@ -115,9 +117,65 @@ report() {
 fail() {
   FAILED_STEP="$1"
   log "✗ 第 ${1} 步失败：${2:-}"
+  if [ "${MAINT_ON:-0}" = "1" ]; then
+    # 维护态保持到回滚/修复完成（大版本停机部署硬约束：探测 ok 前不切回）
+    log "维护态保持：部署失败，排查/回滚完成并确认健康后手动切回：POST /api/ops/maintenance {on:false}"
+  fi
   report failed "$1" "$(tail -c 4000 "$LOG_FILE" 2>/dev/null || true)" || true
   exit 1
 }
+
+# 换应用令牌（deploy-report 与 status 查询共用）
+get_token() {
+  curl -sS -X POST "${HUB_BASE%/}/api/v1/integrations/token" \
+    -H 'Content-Type: application/json' \
+    -d "{\"client_id\":\"${HUB_CLIENT_ID}\",\"client_secret\":\"${HUB_CLIENT_SECRET}\"}" \
+    | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>{try{process.stdout.write(JSON.parse(s).access_token||'')}catch{}})" 2>/dev/null || true
+}
+
+# 应用维护开关（POST /api/ops/maintenance）：容器部署时进容器打本机 127.0.0.1:3000，
+# 本地替身（无 docker / 未起容器）时打 APP_MAINT_URL（默认 http://127.0.0.1:3000/api/ops/maintenance）。
+# APP_OPS_TOKEN 已设置时带 x-app-ops-token 头；未设置时容器内本机调用即被允许。
+app_ops_maintenance() {
+  local on="$1" until="${2:-}"
+  local url="${APP_MAINT_URL:-http://127.0.0.1:${APP_PORT:-3000}/api/ops/maintenance}"
+  local payload
+  payload="$(node -e 'const [on,until]=process.argv.slice(1);process.stdout.write(JSON.stringify({on:on==="true",...(until?{until}:{}),reason:"停机部署"}))' "$on" "$until")"
+  if command -v docker >/dev/null 2>&1 && { [ -f docker-compose.yml ] || [ -f compose.yml ]; } && docker compose ps -q app 2>/dev/null | grep -q .; then
+    docker compose exec -T app node -e '
+      const [url, token, payload] = process.argv.slice(1);
+      fetch(url, { method: "POST", headers: { "content-type": "application/json", ...(token ? { "x-app-ops-token": token } : {}) }, body: payload })
+        .then((r) => r.text().then((t) => { process.stdout.write(t); process.exit(r.ok ? 0 : 1); }))
+        .catch((e) => { console.error(String(e)); process.exit(1); });
+    ' "http://127.0.0.1:3000/api/ops/maintenance" "${APP_OPS_TOKEN:-}" "$payload" >>"$LOG_FILE" 2>&1
+  else
+    curl -sS -X POST "$url" -H 'Content-Type: application/json' \
+      ${APP_OPS_TOKEN:+-H "x-app-ops-token: ${APP_OPS_TOKEN}"} -d "$payload" >>"$LOG_FILE" 2>&1
+  fi
+}
+
+# 健康检查（/healthz）：容器部署走 docker compose exec，否则 curl 本机端口
+app_healthz() {
+  if command -v docker >/dev/null 2>&1 && { [ -f docker-compose.yml ] || [ -f compose.yml ]; } && docker compose ps -q app 2>/dev/null | grep -q .; then
+    docker compose exec -T app node -e 'fetch("http://127.0.0.1:3000/healthz").then((r)=>{process.exit(r.ok?0:1)}).catch(()=>process.exit(1))' >>"$LOG_FILE" 2>&1
+  else
+    curl -sS -f -m 3 "http://127.0.0.1:${APP_PORT:-3000}/healthz" >>"$LOG_FILE" 2>&1
+  fi
+}
+
+# ---------- 停机部署：切维护态（必须排在停容器之前，大版本停机部署硬约束） ----------
+MAINT_ON=0
+MAINT_UNTIL=""
+if [ "$DOWNTIME" = "1" ]; then
+  MAINT_UNTIL="$(node -e 'process.stdout.write(new Date(Date.now()+Number(process.argv[1])*1000).toISOString())' "$MAINT_SECONDS")"
+  log "⓪ 切维护态（--停机；until=${MAINT_UNTIL}，约 ${MAINT_SECONDS} 秒）——排在停容器之前"
+  if app_ops_maintenance true "$MAINT_UNTIL"; then
+    MAINT_ON=1
+    log "维护态已开启（本地开关，前端全局拦截 + 写 API 拒写）"
+  else
+    fail 0 "切维护态失败：无法调用 POST /api/ops/maintenance（停机部署硬约束，不能带病往下停容器）"
+  fi
+fi
 
 # ---------- 步骤 1 · 拉代码（git fetch + git reset --hard，不用 pull） ----------
 log "① 拉代码"
@@ -150,6 +208,11 @@ fi
 log "④ 部署"
 if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
   if command -v docker >/dev/null 2>&1; then
+    # 停机部署（--停机）：先停旧容器再起新容器（旧版按旧模型写数据会污染新版，不允许新旧并存）
+    if [ "$DOWNTIME" = "1" ]; then
+      docker compose stop app >>"$LOG_FILE" 2>&1 || true
+      log "已停旧容器（停机部署：停旧起新）"
+    fi
     docker compose up -d --build >>"$LOG_FILE" 2>&1 || fail 4 "docker compose up -d 失败"
   else
     # 本机替身场景（无 docker）：有 compose 文件但无法起容器，仅记录
@@ -160,8 +223,32 @@ else
   log "未发现 compose 文件，跳过容器启动（本地替身模式）"
 fi
 
-# ---------- 步骤 5 · 回调 deploy-report（成功） ----------
+# ---------- 步骤 4.5 · 健康检查（停机部署：探测 ok 之前不切回维护态） ----------
+if [ "$MAINT_ON" = "1" ]; then
+  log "④.5 等待健康检查（/healthz）通过（20 秒窗口）"
+  HEALTH_OK=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    if app_healthz; then HEALTH_OK=1; break; fi
+    sleep 2
+  done
+  if [ "$HEALTH_OK" != "1" ]; then
+    # 不切回：维护态保持到排查/回滚完成；fail 会回调 result=failed（维护态保持）
+    fail health "停机部署后健康检查未通过（维护态保持，不回切）"
+  fi
+  log "健康检查通过"
+fi
+
+# ---------- 步骤 5 · 回调 deploy-report（成功）→ 切回维护态 ----------
 log "⑤ 回调 deploy-report"
 report success || true
+
+if [ "$MAINT_ON" = "1" ]; then
+  log "⑥ 切回维护态（健康检查已通过）"
+  if app_ops_maintenance false; then
+    log "维护态已切回：业务恢复"
+  else
+    log "⚠ 切回维护态失败，请手动调用 POST /api/ops/maintenance {on:false}（或等待 until 到期自动失效）"
+  fi
+fi
 
 log "✓ 部署完成：${DEPLOY_COMMIT}（env=${ENV_NAME}，契约 ${CONTRACT_VERSION}）"

@@ -33,6 +33,8 @@ export interface ScaffoldConfig {
   dataFile: string;
   /** 只读契约包目录（默认项目根 contracts/；联调/测试可指向其他目录） */
   contractsDir: string;
+  /** 本地维护开关落盘文件（停机部署容器重启后仍保持维护态；默认 data/maintenance.json） */
+  maintenanceStateFile?: string;
 }
 
 function env(name: string, fallback = ''): string {
@@ -52,6 +54,7 @@ export function loadConfig(): ScaffoldConfig {
     maintenancePollMs: Number(env('APP_MAINTENANCE_POLL_MS', '15000')),
     dataFile: env('APP_DATA_FILE', path.join(projectRoot, 'data', 'store.json')),
     contractsDir: env('APP_CONTRACTS_DIR', path.join(projectRoot, 'contracts')),
+    maintenanceStateFile: env('APP_MAINTENANCE_STATE_FILE', path.join(projectRoot, 'data', 'maintenance.json')),
   };
 }
 

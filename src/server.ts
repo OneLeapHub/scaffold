@@ -82,7 +82,7 @@ export function buildServer(opts: BuildOptions = {}): BuiltApp {
   const cfg = opts.cfg ?? loadConfig();
   const store = opts.store ?? new Store(cfg.dataFile);
   const hub = opts.hub ?? createHub(cfg);
-  const gate = createMaintenanceGate(hub);
+  const gate = createMaintenanceGate(hub, { stateFile: cfg.maintenanceStateFile ?? null });
   const entities = loadOwnEntities(cfg.contractsDir, cfg.systemId);
   const app = Fastify({ logger: process.env.LOG_LEVEL !== 'silent' ? { level: process.env.LOG_LEVEL ?? 'info' } : false });
   const timers = opts.timers !== false;
@@ -200,7 +200,7 @@ export function buildServer(opts: BuildOptions = {}): BuiltApp {
     const body = (req.body ?? {}) as { on?: boolean; until?: string; reason?: string };
     const on = body.on === true;
     gate.setLocal(on, { until: body.until ?? null, reason: body.reason ?? null });
-    return { ok: true, maintenance: on, maintenanceUntil: body.until ?? null, reason: body.reason ?? null };
+    return { ok: true, maintenance: gate.isMaintenance(), maintenanceUntil: gate.effectiveUntil(), reason: body.reason ?? null };
   });
 
   // ── 维护窗口写 API 拒写（读 API 不受影响）──

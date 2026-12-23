@@ -181,6 +181,7 @@ beforeAll(async () => {
     maintenancePollMs: 0,
     dataFile: path.join(tmpDir, 'store.json'),
     contractsDir,
+    maintenanceStateFile: path.join(tmpDir, 'maintenance.json'),
   };
   built = buildServer({ cfg, store: new Store(cfg.dataFile), timers: false });
 });
@@ -356,6 +357,39 @@ describe('维护窗口（大版本停机部署接入契约）', () => {
     expect(w.statusCode).toBe(503);
     await built.app.inject({ method: 'POST', url: '/api/ops/maintenance', payload: { on: false } });
     expect(built.gate.isMaintenance()).toBe(false);
+  });
+
+  it('本地开关落盘：停机部署容器重启后维护态仍生效（停旧起新期间不露半成品）', async () => {
+    const until = new Date(Date.now() + 60_000).toISOString();
+    await built.app.inject({ method: 'POST', url: '/api/ops/maintenance', payload: { on: true, until, reason: '停机部署' } });
+    const again = buildServer({ cfg: built.cfg, store: built.store, timers: false });
+    try {
+      expect(again.gate.isMaintenance()).toBe(true);
+      expect(again.gate.effectiveUntil()).toBe(until);
+      const w = await again.app.inject({ method: 'POST', url: '/integrations/' + SYSTEM_ID + '/records', payload: { a: 1 } });
+      expect(w.statusCode).toBe(503);
+      expect(w.json().bizCode).toBe('MAINTENANCE');
+    } finally {
+      // 重启后的新进程切回（部署脚本探测 ok 后调用）→ 落盘状态清掉
+      await again.app.inject({ method: 'POST', url: '/api/ops/maintenance', payload: { on: false } });
+      expect(again.gate.isMaintenance()).toBe(false);
+      await again.close();
+    }
+    // 再次重启应恢复为未维护
+    const third = buildServer({ cfg: built.cfg, store: built.store, timers: false });
+    try {
+      expect(third.gate.isMaintenance()).toBe(false);
+    } finally {
+      await third.close();
+    }
+  });
+
+  it('本地 until 到期后自动退出维护态（不写死时间）', async () => {
+    await built.app.inject({ method: 'POST', url: '/api/ops/maintenance', payload: { on: true, until: new Date(Date.now() + 20).toISOString() } });
+    expect(built.gate.isMaintenance()).toBe(true);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(built.gate.isMaintenance()).toBe(false);
+    await built.app.inject({ method: 'POST', url: '/api/ops/maintenance', payload: { on: false } });
   });
 });
 

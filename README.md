@@ -17,7 +17,7 @@
 | 维护信号 | `src/maintenance.ts` + `public/index.html` | 读 hub 维护信号 + 本地开关；前端全局拦截弹窗；写 API 拒写、读 API 不受影响 |
 | 消费外部源 | `src/hub.ts` | 走 hub 代理读 `kingdee.orders`、写 `wms.logistics-order`（不直连金蝶/WMS） |
 | 契约自检 | `contracts/` + `package.json` | 装包即锚，`npm run check:hub` 三态判定；**三文件只读，禁止修改** |
-| 部署脚本 | `scripts/deploy.sh` | 五步 + 成败都回调 `deploy-report` |
+| 部署脚本 | `scripts/deploy.sh` | 五步 + 成败都回调 `deploy-report`；`--停机` 带维护窗口（切维护态在停容器之前） |
 
 > 这是**示例实现**不是你的业务系统：`src/store.ts` 的 JSON 文件存储、`mapProfileToRoles()` 的示例角色映射、`/api/orders` 等演示路由都应替换为你自己的实现；但**接口形状、鉴权头、状态码、触发时机不能改**。
 
@@ -42,7 +42,7 @@ scaffold/
 │   ├── store.ts             JSON 文件存储（替换为你的业务库）
 │   └── server-types.d.ts    hub-client.mjs 的 TS 类型声明
 ├── public/index.html        演示壳：验票入口、维护遮罩、用户信息、自检按钮
-├── tests/scaffold.test.ts   13 个自测（假 hub，不依赖真实平台）
+├── tests/scaffold.test.ts   15 个自测（假 hub，不依赖真实平台）
 ├── .env.example             五行占位样例
 ├── package.json / tsconfig.json
 ├── Dockerfile / .dockerignore   容器镜像（多阶段；node:24-slim，构建产物 dist + public + contracts）
@@ -65,7 +65,7 @@ npm install --registry=https://registry.npmmirror.com
 npm run dev
 
 # 4. 自测 & 类型检查
-npm test            # 13 个测试，假 hub，全绿即骨架没问题
+npm test            # 15 个测试，假 hub，全绿即骨架没问题
 npm run typecheck   # tsc --noEmit
 
 # 5. 契约自检（需 HUB_BASE 指向平台）
@@ -112,13 +112,13 @@ npm run build && npm start
 ## 几处必须知道的口径差异与实现现状
 
 1. **管道接口要不要鉴权**：PRD A 块「开发期自检」写「无 token GET `/integrations/...` 期望 401（应用接口自验）」，但平台探针 runner（`src/proxy/probe-runner.ts`）是**直连应用基址、不带任何 token** 调 `GET/POST /integrations/{systemId}/{seg}`，要求 2xx。**以探针实现为准**：脚手架管道接口开放（不要求 token），鉴权与授权在 hub 代理层（`AUTH-1001/1002`）做；「无 token 401」的负路径由 hub 代理验证，不在应用侧。
-2. **维护信号 `maintenance=true` 目前无法由 hub 触达**：hub 的 `maintenance` 路由按 `status==='locked' && maintenance_until > now` 判定，但当前 hub 没有任何路由写 `maintenance_until`（`lock` 只写 `locked_at/locked_by/lock_reason`，仅在 unlock/deploy unlock 时清空）。因此脚手架用**本地维护开关** `POST /api/ops/maintenance {on:true, until}` 覆盖（`gate.isMaintenance()` 读「本地开关 ∪ hub 信号」）；大版本停机部署时由部署脚本首尾调用。`scripts/deploy.sh` 目前**未含**切维护态步骤，大版本停机部署需自行在「停容器前」加 `on:true`、在启动并健康后加 `on:false`。平台若后续补 `maintenance_until` 写入能力，脚手架无需改动。
+2. **维护信号 `maintenance=true` 目前无法由 hub 触达**：hub 的 `maintenance` 路由按 `status==='locked' && maintenance_until > now` 判定，但当前 hub 没有任何路由写 `maintenance_until`（`lock` 只写 `locked_at/locked_by/lock_reason`，仅在 unlock/deploy unlock 时清空）。因此脚手架用**本地维护开关** `POST /api/ops/maintenance {on:true, until}` 覆盖（`gate.isMaintenance()` 读「本地开关 ∪ hub 信号」）；大版本停机部署时由部署脚本首尾调用。`scripts/deploy.sh` 已带 `--停机` 参数：第 0 步先切维护态（排在停容器之前）→ 拉代码 → check:hub → 构建 → 停旧起新 → 健康检查通过 → 回调 deploy-report → 切回维护态；失败时维护态保持不回切（硬约束），`--maint-seconds` 可改窗口时长（默认 300 秒）。本地开关落盘 `data/maintenance.json`，容器重启后维护态不丢。平台若后续补 `maintenance_until` 写入能力，脚手架无需改动。
 3. **本地维护开关的访问控制**：`POST /api/ops/maintenance` 若设置环境变量 `APP_OPS_TOKEN` 则要求头 `x-app-ops-token` 匹配；未设置时只允许本机 IP（`127.0.0.1/::1/::ffff:127.0.0.1`）。生产请设置 `APP_OPS_TOKEN`。
 4. **`deploy.sh` 的 compose 依赖**：「容器内固定监听 3000、compose 不写 `ports:`、固定容器名」是上线要求；脚手架已带 `docker-compose.yml` + `Dockerfile`（容器名取 `${HUB_SYSTEM_ID}`，容器内 `HOST=0.0.0.0`/`PORT=3000` 写死，数据卷 `./data:/app/data`，不写 `ports:`）。`deploy.sh` 第 4 步检测到 compose 文件即执行 `docker compose up -d --build`（本地无 docker 时仍会回退成「跳过并记日志」）。若要和 Caddy 容器按容器名互通，把 `docker-compose.yml` 末尾注释里的网络段取消注释并按部署机实际网络名填。
 5. **`.env` 只有五行**：`HUB_BASE/HUB_SYSTEM_ID/HUB_CLIENT_ID/HUB_CLIENT_SECRET/HUB_DEPLOY_WEBHOOK_SECRET`，没有 `NODE_ENV`、没有契约版本行。沙箱与生产**共用一把凭证**，上线不换钥匙；凭证只在服务端 `.env` 读，不进前端/日志/代码/README/git。本脚手架额外的 `APP_*`、`PORT`/`HOST`/`LOG_LEVEL` 都是可选本地配置，不属于五行。
 6. **npm 源**：本环境 `registry.npmjs.org` 超时，统一 `--registry=https://registry.npmmirror.com`。
 
-## 脚手架自带的自测（13 个）
+## 脚手架自带的自测（15 个）
 
 `tests/scaffold.test.ts` 用假 hub（Fastify + jose EdDSA 密钥对）覆盖：healthz；游标首段 2 条 + cursor、二段 `items ≤ max(total, items.length)` 且 cursor 不等于首段；POST 返回 `data.id` 且容忍 `__probe_` 字段；未知实体 404 `INTEG-2010`；验票 200→`sub='u_dev'`、`appCount 2`、`showBackToHub true`、`roles ['应用管理员']`、`reported 1`；重放 409/replayed、过期 410/expired、坏票 400/bad_sig、无票 no_ticket；`dailySync` mapped 3 accepted 2、u_grant roles `['操作工']`、u_left frozen、幂等重跑；本地角色变更 PUT 后 `reported 2`；维护信号 true 时 `/api/maintenance` 返回 true 且 `approxSeconds>0`、`POST /api/logistics-orders` 503 `MAINTENANCE`、`/healthz` 与管道 GET 200；本地开关 on→管道 POST 503、off 恢复；登录后 `/api/orders?limit=5` 返回 `FBillNo SO-1` + `traceId trace-kd-1`；`POST /api/logistics-orders` 只透传 `{orderNo,sku,qty}` 且返回 id 9001。
 
@@ -133,4 +133,5 @@ npm run build          # tsup 打包到 dist/server.js
 npm start              # node dist/server.js
 scripts/deploy.sh env=sandbox --commit <sha>   # 部署 + 回调 deploy-report
 scripts/deploy.sh env=prod --commit <sha>      # 上线（必须带审批锁定的 commit）
+scripts/deploy.sh env=prod --commit <sha> --停机  # 大版本停机部署（切维护态→停旧起新→健康检查→回调→切回）
 ```

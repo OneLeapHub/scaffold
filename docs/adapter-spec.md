@@ -201,7 +201,7 @@ PRD A 块「开发期自检」写「无 token GET `/integrations/...` 期望 401
 
 信号来源口径：
 - 平台广播：`GET {HUB_BASE}/api/v1/integrations/{systemId}/maintenance`（`x-service-token`）→ `{maintenance, maintenanceUntil, meta}`；`maintenance = status==='locked' && maintenanceUntil > now`。
-- **实现现状（需知）**：当前 hub 没有任何路由写 `maintenance_until`（`lock` 只写 `locked_at/locked_by/lock_reason`），所以仅靠 hub lock 不会让 `maintenance=true`。脚手架以**本地维护开关**兜底（`gate.isMaintenance() = 本地开关 ∪ hub 信号`），大版本部署时由部署脚本首尾调用开关；`scripts/deploy.sh` 目前**未含**切维护态步骤，大版本需在「停容器前」自行加 `on:true`、在启动健康后加 `on:false`（并带 `until`，按预计恢复时刻）。平台后续若补 `maintenance_until` 写入，脚手架无需改。
+- **实现现状（需知）**：当前 hub 没有任何路由写 `maintenance_until`（`lock` 只写 `locked_at/locked_by/lock_reason`），所以仅靠 hub lock 不会让 `maintenance=true`。脚手架以**本地维护开关**兜底（`gate.isMaintenance() = 本地开关 ∪ hub 信号`），且开关状态落盘到 `data/maintenance.json`（`APP_MAINTENANCE_STATE_FILE` 可改），停机部署「停旧起新」容器重启后仍保持维护态，直到探测 ok 切回或 `until` 到期自动失效。`scripts/deploy.sh` 已含 `--停机` 参数：**切维护态（第 0 步，排停容器之前）→ 拉代码 → check:hub → 构建 → 停旧容器起新容器 → 健康检查 20s → 回调 deploy-report → 切回维护态**；失败时维护态保持并回调 `result=failed`（step=`0/1/2/3/4/health`），不会切回。`--maint-seconds` 可改维护窗口预估时长（默认 300 秒）。平台后续若补 `maintenance_until` 写入，脚手架无需改。
 
 **不要做**：不把维护开关硬编码为常量、不在前端写死恢复时间、不因维护窗口停掉读 API 或 `/healthz`。
 
