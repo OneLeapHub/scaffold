@@ -1,0 +1,11 @@
+# 不进构建上下文（也不进镜像）
+.git
+.gitignore
+node_modules
+dist
+.env
+data
+test-results
+*.log
+*.tsbuildinfo
+.DS_Store

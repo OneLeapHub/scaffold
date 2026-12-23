@@ -516,7 +516,11 @@ async function main() {
   built.app.log.info(`业务系统脚手架已启动：systemId=${cfg.systemId} 监听 ${cfg.host}:${cfg.port}`);
 }
 
-const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === path.resolve(projectRoot, 'src', 'server.ts');
+// 直接执行入口判断：开发期 `tsx src/server.ts` 跑 src/，构建后 `node dist/server.js` 跑 dist/（容器 CMD 走这条）
+const entryPath = process.argv[1] ? path.resolve(process.argv[1]) : '';
+const isDirectRun =
+  entryPath === path.resolve(projectRoot, 'src', 'server.ts') ||
+  entryPath === path.resolve(projectRoot, 'dist', 'server.js');
 if (isDirectRun) {
   main().catch((e) => {
     console.error(e);

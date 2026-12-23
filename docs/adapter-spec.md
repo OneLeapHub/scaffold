@@ -228,7 +228,7 @@ PRD A 块「开发期自检」写「无 token GET `/integrations/...` 期望 401
 - 槽位：`sandbox_*` / `prod_*` 四列；**commit 不变 seq 不跳**（同 commit 重跑不跳号）；`deploy_log` 截尾 4096。
 - 回调成功且 `autoProbeEnabled` 时平台异步触发探针。
 
-**容器规范**：容器内固定监听 3000，`docker-compose.yml` **不写 `ports:`**，固定容器名。
+**容器规范**：容器内固定监听 3000，`docker-compose.yml` **不写 `ports:`**，固定容器名。脚手架已带 `Dockerfile` + `docker-compose.yml` 模板（容器名 `${HUB_SYSTEM_ID}`，`HOST=0.0.0.0`/`PORT=3000` 写死，不写 `ports:`，数据卷 `./data:/app/data`）；`Dockerfile` 用 `node:24-slim`（glibc，与 lock 的 esbuild 平台包匹配），构建后运行阶段只留生产依赖 + `dist` + `public` + `contracts`。
 **webhook（C 块① 人做一次性）**：在代码托管平台配 webhook（Payload URL `https://deploy.internal/hooks/{systemId}`、Secret 复制 `HUB_DEPLOY_WEBHOOK_SECRET`、只 push、只限部署分支、JSON）；平台侧 `POST /hooks/:systemId` 验 `X-Hub-Signature-256`，**只收 sandbox**（`env=prod` 400 `INTEG-2013`），验签失败 401 `AUTH-1001`，冻结应用 409 `INTEG-2012`。
 
 ---

@@ -149,7 +149,12 @@ fi
 # ---------- 步骤 4 · 部署 ----------
 log "④ 部署"
 if [ -f docker-compose.yml ] || [ -f compose.yml ]; then
-  docker compose up -d --build >>"$LOG_FILE" 2>&1 || fail 4 "docker compose up -d 失败"
+  if command -v docker >/dev/null 2>&1; then
+    docker compose up -d --build >>"$LOG_FILE" 2>&1 || fail 4 "docker compose up -d 失败"
+  else
+    # 本机替身场景（无 docker）：有 compose 文件但无法起容器，仅记录
+    log "发现 compose 文件但本机无 docker，跳过容器启动（本地替身模式）"
+  fi
 else
   # 无 compose 的本地/替身场景：仅记录，实际容器启动由接入方补充
   log "未发现 compose 文件，跳过容器启动（本地替身模式）"

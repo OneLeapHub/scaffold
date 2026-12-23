@@ -45,6 +45,8 @@ scaffold/
 ├── tests/scaffold.test.ts   13 个自测（假 hub，不依赖真实平台）
 ├── .env.example             五行占位样例
 ├── package.json / tsconfig.json
+├── Dockerfile / .dockerignore   容器镜像（多阶段；node:24-slim，构建产物 dist + public + contracts）
+├── docker-compose.yml       部署模板：容器内固定 3000、不写 ports:、容器名固定、数据卷 ./data
 └── .gitignore               忽略 node_modules/dist/.env/data
 ```
 
@@ -96,7 +98,7 @@ npm run build && npm start
 | `public/index.html` | 你的前端入口 | 保留：全局维护拦截（读 `/api/maintenance`，不写死开关/时间）、`#ticket=` 处理、`showBackToHub` 时才显示「返回平台」 |
 | `src/server.ts` 的 `/api/orders`、`/api/logistics-orders` | 你的业务接口 | 调外部源一律走 hub 代理，不直连金蝶/WMS；只传契约声明的参数名 |
 | `src/entities.ts` | 一般不用改 | 自动读 `contracts/ownership.json` + `resources.json` 里本系统 own 实体；实体改了换契约包即跟着变 |
-| `docker-compose.yml` | **需你补**（脚手架未带，本机无 docker） | 容器固定监听 3000、**不写 `ports:`**、固定容器名；`deploy.sh` 第 4 步 `docker compose up -d --build` 会用到 |
+| `docker-compose.yml` | **已带模板，一般不用改** | 容器固定监听 3000、**不写 `ports:`**、容器名 `${HUB_SYSTEM_ID}`；`deploy.sh` 第 4 步 `docker compose up -d --build` 直接可用；与 `Dockerfile` 配套（`node:24-slim`，构建后只留生产依赖 + `dist` + `public` + `contracts`） |
 
 改完后**不要动** `contracts/` 三个标准文件（`ownership.json`/`resources.json`/`meta.json`）与 `contracts/package.json` 的 `contractVersion` 锚点——它们只能由平台审批时 bump，应用侧只读；`check:hub` 会拿锚点跟平台比。
 
@@ -112,7 +114,7 @@ npm run build && npm start
 1. **管道接口要不要鉴权**：PRD A 块「开发期自检」写「无 token GET `/integrations/...` 期望 401（应用接口自验）」，但平台探针 runner（`src/proxy/probe-runner.ts`）是**直连应用基址、不带任何 token** 调 `GET/POST /integrations/{systemId}/{seg}`，要求 2xx。**以探针实现为准**：脚手架管道接口开放（不要求 token），鉴权与授权在 hub 代理层（`AUTH-1001/1002`）做；「无 token 401」的负路径由 hub 代理验证，不在应用侧。
 2. **维护信号 `maintenance=true` 目前无法由 hub 触达**：hub 的 `maintenance` 路由按 `status==='locked' && maintenance_until > now` 判定，但当前 hub 没有任何路由写 `maintenance_until`（`lock` 只写 `locked_at/locked_by/lock_reason`，仅在 unlock/deploy unlock 时清空）。因此脚手架用**本地维护开关** `POST /api/ops/maintenance {on:true, until}` 覆盖（`gate.isMaintenance()` 读「本地开关 ∪ hub 信号」）；大版本停机部署时由部署脚本首尾调用。`scripts/deploy.sh` 目前**未含**切维护态步骤，大版本停机部署需自行在「停容器前」加 `on:true`、在启动并健康后加 `on:false`。平台若后续补 `maintenance_until` 写入能力，脚手架无需改动。
 3. **本地维护开关的访问控制**：`POST /api/ops/maintenance` 若设置环境变量 `APP_OPS_TOKEN` 则要求头 `x-app-ops-token` 匹配；未设置时只允许本机 IP（`127.0.0.1/::1/::ffff:127.0.0.1`）。生产请设置 `APP_OPS_TOKEN`。
-4. **`deploy.sh` 的 compose 依赖**：「容器内固定监听 3000、compose 不写 `ports:`、固定容器名」是上线要求；脚手架没带 `docker-compose.yml`，正式仓库需补（`deploy.sh` 第 4 步检测到 compose 文件才会执行 `docker compose up -d --build`，否则跳过并记日志）。
+4. **`deploy.sh` 的 compose 依赖**：「容器内固定监听 3000、compose 不写 `ports:`、固定容器名」是上线要求；脚手架已带 `docker-compose.yml` + `Dockerfile`（容器名取 `${HUB_SYSTEM_ID}`，容器内 `HOST=0.0.0.0`/`PORT=3000` 写死，数据卷 `./data:/app/data`，不写 `ports:`）。`deploy.sh` 第 4 步检测到 compose 文件即执行 `docker compose up -d --build`（本地无 docker 时仍会回退成「跳过并记日志」）。若要和 Caddy 容器按容器名互通，把 `docker-compose.yml` 末尾注释里的网络段取消注释并按部署机实际网络名填。
 5. **`.env` 只有五行**：`HUB_BASE/HUB_SYSTEM_ID/HUB_CLIENT_ID/HUB_CLIENT_SECRET/HUB_DEPLOY_WEBHOOK_SECRET`，没有 `NODE_ENV`、没有契约版本行。沙箱与生产**共用一把凭证**，上线不换钥匙；凭证只在服务端 `.env` 读，不进前端/日志/代码/README/git。本脚手架额外的 `APP_*`、`PORT`/`HOST`/`LOG_LEVEL` 都是可选本地配置，不属于五行。
 6. **npm 源**：本环境 `registry.npmjs.org` 超时，统一 `--registry=https://registry.npmmirror.com`。
 
