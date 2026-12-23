@@ -103,9 +103,9 @@
 `POST /api/v1/integrations/{systemId}/deploy-report` · `x-service-token`（`sub===systemId`，否则 403 `AUTH-1002`）
 ```json
 // 请求
-{ "commit":"abc1234", "env":"sandbox", "contractVersion":"contract-r2",
+{ "commit":"abc1234", "env":"sandbox", "contractVersion":"contract-r3",   // 以 GET /meta 的 contractVersion 为准
   "result":"success", "step": null, "log": null }
-// 失败时：{ "commit":"...", "env":"sandbox", "contractVersion":"contract-r2",
+// 失败时：{ "commit":"...", "env":"sandbox", "contractVersion":"contract-r3",
 //           "result":"failed", "step":"check", "log":"<尾部 ≤4096 字符>" }
 // 200
 { "systemId":"qms", "env":"sandbox", "seq":1, "commit":"abc1234",
@@ -269,7 +269,7 @@ curl -sS -X POST "$HUB/api/v1/integrations/$SYS/role-report" \
 # 5) 部署结果回调
 curl -sS -X POST "$HUB/api/v1/integrations/$SYS/deploy-report" \
   -H "x-service-token: $TOKEN" -H 'content-type: application/json' \
-  -d "{\"commit\":\"$(git rev-parse --short HEAD)\",\"env\":\"sandbox\",\"contractVersion\":\"contract-r2\",\"result\":\"success\"}"
+  -d "{\"commit\":\"$(git rev-parse --short HEAD)\",\"env\":\"sandbox\",\"contractVersion\":\"contract-r3\",\"result\":\"success\"}"
 
 # 6) 维护信号 / 状态
 curl -sS -H "x-service-token: $TOKEN" "$HUB/api/v1/integrations/$SYS/maintenance"
